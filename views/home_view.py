@@ -1,6 +1,14 @@
 import flet as ft
 import threading  
 import time
+import os
+
+# ============= CẤU HÌNH GROK API (xAI) =============
+# Cách 1 (khuyến nghị): đặt biến môi trường XAI_API_KEY trước khi chạy app.
+# Cách 2: dán trực tiếp API key của bạn vào chuỗi bên dưới (thay "" bằng key thật).
+XAI_API_KEY = os.environ.get("XAI_API_KEY", "")
+XAI_MODEL = os.environ.get("XAI_MODEL", "grok-4.3")
+XAI_API_URL = "https://api.x.ai/v1/chat/completions"
 
 def show_home(page: ft.Page, on_select_xe, on_logout=None, user_info=None):
     page.clean()
@@ -1743,6 +1751,198 @@ def show_home(page: ft.Page, on_select_xe, on_logout=None, user_info=None):
         search_input.update()
     except Exception:
         pass
+    # ================= CHAT BOX AI (GROK - xAI) =================
+    chat_lich_su = []   # lịch sử hội thoại gửi kèm API (role/content)
+    chat_dang_mo = {"gia_tri": False}
+
+    chat_messages_list = ft.ListView(
+        expand=True, spacing=10, auto_scroll=True,
+        padding=ft.Padding(left=4, top=4, right=4, bottom=4),
+    )
+
+    def them_bong_chat(noi_dung, la_nguoi_dung=True):
+        bubble = ft.Container(
+            content=ft.Text(
+                noi_dung,
+                color=theme["accent_text"] if la_nguoi_dung else theme["text"],
+                size=13, selectable=True,
+            ),
+            bgcolor=theme["accent"] if la_nguoi_dung else theme["surface_alt"],
+            padding=ft.Padding(left=12, top=8, right=12, bottom=8),
+            border_radius=ft.BorderRadius(
+                top_left=12, top_right=12,
+                bottom_left=2 if la_nguoi_dung else 12,
+                bottom_right=12 if la_nguoi_dung else 2,
+            ),
+            width=250,
+        )
+        row = ft.Row(
+            [bubble],
+            alignment=ft.MainAxisAlignment.END if la_nguoi_dung else ft.MainAxisAlignment.START,
+        )
+        chat_messages_list.controls.append(row)
+        try:
+            chat_messages_list.update()
+        except Exception:
+            pass
+        return row
+
+    async def cap_nhat_phan_hoi_chat(noi_dung_tra_loi, loading_row):
+        try:
+            chat_messages_list.controls.remove(loading_row)
+        except Exception:
+            pass
+        them_bong_chat(noi_dung_tra_loi, la_nguoi_dung=False)
+        chat_lich_su.append({"role": "assistant", "content": noi_dung_tra_loi})
+        try:
+            chat_messages_list.update()
+        except Exception:
+            pass
+
+    def goi_grok_api_sync(loading_row):
+        if not XAI_API_KEY:
+            page.run_task(
+                cap_nhat_phan_hoi_chat,
+                "⚠️ Chưa cấu hình XAI_API_KEY. Vui lòng đặt biến môi trường XAI_API_KEY "
+                "(hoặc dán trực tiếp API key vào biến XAI_API_KEY ở đầu file home_view.py) để kích hoạt trợ lý AI.",
+                loading_row,
+            )
+            return
+        try:
+            import requests
+        except ImportError:
+            page.run_task(
+                cap_nhat_phan_hoi_chat,
+                "⚠️ Thiếu thư viện 'requests'. Vui lòng chạy: pip install requests",
+                loading_row,
+            )
+            return
+        try:
+            payload = {
+                "model": XAI_MODEL,
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": (
+                            "Bạn là trợ lý ảo của Trituent Auto Showroom - đại lý ô tô chính hãng đa thương hiệu "
+                            "(Toyota, Hyundai, VinFast...). Trả lời ngắn gọn, thân thiện, bằng tiếng Việt, giúp khách "
+                            "tìm hiểu về xe, giá cả, khuyến mãi, lịch lái thử, bảo dưỡng, trạm sạc. Nếu không chắc "
+                            "chắn về giá hoặc tồn kho chính xác, hãy đề nghị khách liên hệ hotline 1900 6363 hoặc "
+                            "ghé showroom gần nhất để được tư vấn viên hỗ trợ."
+                        ),
+                    },
+                    *chat_lich_su[-20:],
+                ],
+                "temperature": 0.7,
+                "max_tokens": 500,
+            }
+            resp = requests.post(
+                XAI_API_URL,
+                headers={"Content-Type": "application/json", "Authorization": f"Bearer {XAI_API_KEY}"},
+                json=payload, timeout=30,
+            )
+            if resp.status_code == 200:
+                data = resp.json()
+                noi_dung = data["choices"][0]["message"]["content"].strip()
+            else:
+                noi_dung = f"⚠️ Lỗi từ Grok API (mã {resp.status_code}). Vui lòng thử lại sau."
+        except Exception as loi:
+            noi_dung = f"⚠️ Không thể kết nối tới trợ lý AI ({type(loi).__name__}). Vui lòng kiểm tra kết nối mạng."
+        page.run_task(cap_nhat_phan_hoi_chat, noi_dung, loading_row)
+
+    def gui_tin_nhan_chat(e=None):
+        noi_dung = (chat_input.value or "").strip()
+        if not noi_dung:
+            return
+        chat_input.value = ""
+        try:
+            chat_input.update()
+        except Exception:
+            pass
+        them_bong_chat(noi_dung, la_nguoi_dung=True)
+        chat_lich_su.append({"role": "user", "content": noi_dung})
+        loading_row = them_bong_chat("Đang trả lời...", la_nguoi_dung=False)
+        threading.Thread(target=goi_grok_api_sync, args=(loading_row,), daemon=True).start()
+
+    chat_input = ft.TextField(
+        hint_text="Hỏi về xe, giá, khuyến mãi...",
+        bgcolor=theme["surface_alt"], color=theme["text"], border_color=theme["border"],
+        focused_border_color=theme["accent"], border_radius=20, expand=True,
+        content_padding=ft.Padding(left=14, top=10, right=14, bottom=10),
+        text_size=13,
+        on_submit=gui_tin_nhan_chat,
+    )
+    chat_send_btn = ft.IconButton(icon=ft.Icons.SEND_ROUNDED, icon_color=theme["accent"], on_click=gui_tin_nhan_chat)
+
+    def dong_mo_chat(e=None):
+        chat_dang_mo["gia_tri"] = not chat_dang_mo["gia_tri"]
+        chat_panel_container.visible = chat_dang_mo["gia_tri"]
+        chat_fab_icon.name = ft.Icons.CLOSE_ROUNDED if chat_dang_mo["gia_tri"] else ft.Icons.CHAT_ROUNDED
+        try:
+            chat_panel_container.update()
+            chat_fab_icon.update()
+        except Exception:
+            pass
+
+    chat_fab_icon = ft.Icon(ft.Icons.CHAT_ROUNDED, color=theme["accent_text"], size=26)
+
+    chat_fab = ft.Container(
+        content=chat_fab_icon,
+        width=56, height=56, border_radius=28,
+        bgcolor=theme["accent"], alignment=ft.alignment.center,
+        on_click=dong_mo_chat, ink=True,
+        shadow=ft.BoxShadow(blur_radius=14, color="#00000066", offset=ft.Offset(0, 4)),
+    )
+
+    chat_panel_container = ft.Container(
+        visible=False,
+        width=340, height=460,
+        bgcolor=theme["surface"], border_radius=16,
+        border=ft.Border(
+            top=ft.BorderSide(1, theme["border"]), bottom=ft.BorderSide(1, theme["border"]),
+            left=ft.BorderSide(1, theme["border"]), right=ft.BorderSide(1, theme["border"]),
+        ),
+        padding=ft.Padding(left=12, top=12, right=12, bottom=12),
+        shadow=ft.BoxShadow(blur_radius=20, color="#000000AA", offset=ft.Offset(0, 8)),
+        content=ft.Column(
+            [
+                ft.Row(
+                    [
+                        ft.Row(
+                            [ft.Icon(ft.Icons.SMART_TOY_ROUNDED, color=theme["accent"], size=20),
+                             ft.Text("Trợ lý AI Showroom", weight=ft.FontWeight.BOLD, color=theme["text"], size=14)],
+                            spacing=8,
+                        ),
+                        ft.IconButton(icon=ft.Icons.CLOSE_ROUNDED, icon_color=theme["muted"], icon_size=18, on_click=dong_mo_chat),
+                    ],
+                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                ),
+                ft.Divider(color=theme["border"], height=1),
+                ft.Container(content=chat_messages_list, expand=True),
+                ft.Row([chat_input, chat_send_btn], spacing=4),
+            ],
+            spacing=8, expand=True,
+        ),
+    )
+
+    them_bong_chat(
+        "Xin chào! 👋 Tôi là trợ lý AI của Trituent Auto Showroom. Tôi có thể giúp bạn tìm hiểu về xe, "
+        "giá cả, khuyến mãi hay đặt lịch lái thử. Bạn cần hỗ trợ gì ạ?",
+        la_nguoi_dung=False,
+    )
+
+    chat_overlay = ft.Container(
+        content=ft.Column(
+            [chat_panel_container, ft.Container(height=10), chat_fab],
+            horizontal_alignment=ft.CrossAxisAlignment.END,
+        ),
+        alignment=ft.alignment.bottom_right,
+        margin=ft.Margin(0, 0, 20, 20),
+        expand=True,
+    )
+    page.overlay.append(chat_overlay)
+    # ================= HẾT CHAT BOX AI =================
+
     content_switcher.content = giao_dien_showroom
     page.add(header, khu_vuc_chua_noi_dung)
     

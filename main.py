@@ -47,11 +47,13 @@ if __name__ == "__main__":
     # Lấy port do Render cấp. Nếu chạy ở máy cá nhân (local) sẽ tự dùng port 8000
     port = int(os.environ.get("PORT", 8000))
     
-    # Dùng ft.app với các cấu hình tối ưu để tránh treo Loading trên Render
-    ft.app(
-        target=main, 
-        view="web_browser", 
-        host="0.0.0.0", 
+    # Dùng ft.run (ft.app đã deprecated) với các cấu hình tối ưu để tránh treo Loading trên Render.
+    # web_renderer="html" không còn tồn tại ở bản Flet mới -> dùng ft.WebRenderer.CANVAS_KIT
+    # (renderer mặc định, tương thích rộng và là lựa chọn thay thế gần nhất cho "html" cũ).
+    ft.run(
+        main,
+        view=ft.AppView.WEB_BROWSER,
+        host="0.0.0.0",
         port=port,
-        web_renderer="html"  # Ép Flet dựng hình bằng HTML thay vì CanvasKit siêu nặng giúp load siêu nhanh và không bị kẹt
+        web_renderer=ft.WebRenderer.CANVAS_KIT,
     )
