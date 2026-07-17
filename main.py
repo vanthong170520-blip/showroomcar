@@ -48,4 +48,4 @@ if __name__ == "__main__":
     port = int(os.environ.get("PORT", 8000))
     
     # Dùng ft.app với các tham số web để Render có thể định tuyến
-    ft.app(target=main, view=ft.WEB_BROWSER, host="0.0.0.0", port=port)
+    ft.app(target=main, view="web_browser", host="0.0.0.0", port=port)
